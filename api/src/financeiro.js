@@ -108,7 +108,7 @@ export function registrarFinanceiro(r, { db, exigir, log, pode, wa, ganchos = {}
   async function emitirBoleto(esc, faturaId, quem) {
     const c = await cfgBanco(esc); if (!temBanco(c)) throw new ErroHttp(412, 'Conecte o banco (Inter) em Financeiro › Régua e automação para emitir boletos.');
     const f = await A.registro(esc, 'faturas', faturaId); if (!f) throw new ErroHttp(404, 'Fatura não encontrada.');
-    if (['paga', 'cancelada'].includes(f.status)) throw new ErroHttp(409, 'Esta fatura já está ' + (f.status === 'paga' ? 'paga' : 'cancelada') + '.');
+    if (['paga', 'cancelada', 'dispensada'].includes(f.status)) throw new ErroHttp(409, 'Esta fatura já está ' + (f.status === 'paga' ? 'paga' : f.status === 'dispensada' ? 'dispensada' : 'cancelada') + '.');
     if (f.boleto?.id && f.boleto?.provedor) return f;
     const e = await A.empresa(esc, f.empresaId); if (!e) throw new ErroHttp(404, 'Empresa não encontrada.');
     if (!soDig(e.cnpj || e.cpf)) throw new ErroHttp(400, 'A empresa está sem CNPJ no cadastro (o banco exige para o boleto).');
@@ -130,7 +130,7 @@ export function registrarFinanceiro(r, { db, exigir, log, pode, wa, ganchos = {}
   }
   async function enviarFatura(esc, faturaId, { etapa = 'manual', canais = ['whatsapp', 'email'], mensagem, quem } = {}) {
     const f = await A.registro(esc, 'faturas', faturaId); if (!f) throw new ErroHttp(404, 'Fatura não encontrada.');
-    if (['paga', 'cancelada'].includes(f.status)) throw new ErroHttp(409, 'Esta fatura já está ' + (f.status === 'paga' ? 'paga' : 'cancelada') + '.');
+    if (['paga', 'cancelada', 'dispensada'].includes(f.status)) throw new ErroHttp(409, 'Esta fatura já está ' + (f.status === 'paga' ? 'paga' : f.status === 'dispensada' ? 'dispensada' : 'cancelada') + '.');
     const e = await A.empresa(esc, f.empresaId); if (!e) throw new ErroHttp(404, 'Empresa não encontrada.');
     const cfg = await A.configEscritorio(esc); const conf = cfgFin(cfg); const hoje = agoraLocal().data; const dias = Math.max(0, diasEntre(f.venc, hoje));
     const chave = etapa === 'envio' ? 'envio' : etapa === 'antes' ? 'antes' : etapa === 'venc' ? 'venc' : dias >= 30 ? 'atraso30' : 'atraso';
@@ -306,11 +306,30 @@ export function registrarFinanceiro(r, { db, exigir, log, pode, wa, ganchos = {}
     const b = ctx.corpo || {}; const f = await A.registro(u.escritorio_id, 'faturas', String(b.faturaId || '')); if (!f) throw new ErroHttp(404, 'Fatura não encontrada.');
     const data = /^\d{4}-\d{2}-\d{2}$/.test(b.data || '') ? b.data : agoraLocal().data; const valor = r2(b.valor || f.valor);
     if (f.boleto?.id && f.boleto?.provedor) await B.baixarNoBanco(u.escritorio_id, f.boleto.provedor, f.boleto.id, data, valor);
-    const novo = { ...f, status: 'paga', pagaEm: data, valorPago: valor, formaPagamento: String(b.forma || 'Manual').slice(0, 40), baixaPor: u.nome, baixaEm: new Date().toISOString() };
+    const novo = { ...f, status: 'paga', pagaEm: data, valorPago: valor, formaPagamento: String(b.forma || 'Manual').slice(0, 40), ...(String(b.obs || '').trim() ? { obsBaixa: String(b.obs).trim().slice(0, 300) } : {}), baixaManual: true, baixaPor: u.nome, baixaEm: new Date().toISOString() };
     await A.gravar(u.escritorio_id, 'faturas', f.id, f.empresaId, novo);
     await log('fatura_baixa', { usuarioId: u.id, ip: ctx.ip, detalhe: `${f.empresaId} · ${f.comp} · ${brl(valor)}` });
     if (ganchos.faturaPaga) await ganchos.faturaPaga(u.escritorio_id, novo).catch(() => { });
     return { ok: true };
+  });
+  // dispensa a cobrança de um mês, com justificativa: cancela o boleto no banco e o mês não é gerado de novo
+  r.post('/api/financeiro/dispensar', async ctx => {
+    const u = await exigir(ctx, { site: 'painel' }); exigirHon(u);
+    const b = ctx.corpo || {}; const esc = u.escritorio_id; const motivo = String(b.motivo || '').trim().slice(0, 300);
+    if (motivo.length < 3) throw new ErroHttp(400, 'Informe a justificativa da dispensa.');
+    let f = b.faturaId ? await A.registro(esc, 'faturas', String(b.faturaId)) : null;
+    const comp = f ? f.comp : (/^\d{4}-\d{2}$/.test(b.comp || '') ? b.comp : null); if (!comp) throw new ErroHttp(400, 'Competência inválida.');
+    const e = await A.empresa(esc, f ? f.empresaId : String(b.empresaId || '')); if (!e) throw new ErroHttp(404, 'Cliente não encontrado.');
+    if (!f) { const [x] = await db.query(`SELECT dados FROM registros WHERE escritorio_id = $1 AND colecao = 'faturas' AND empresa_id = $2 AND dados->>'comp' = $3 AND coalesce(dados->>'status','') <> 'cancelada' LIMIT 1`, [esc, e.id, comp]); f = x?.dados || null; }
+    if (f && f.status === 'paga') throw new ErroHttp(409, 'Esta mensalidade já está paga.');
+    if (f && f.status === 'dispensada') return { ok: true };
+    if (f?.boleto?.id && f.boleto?.provedor) await B.cancelar(esc, f.boleto.provedor, f.boleto.id, 'Cobrança dispensada: ' + motivo);
+    const base = f || { id: 'fat-' + e.id + '-' + comp, empresaId: e.id, comp, venc: `${comp}-${pad(Math.min(Number(e.plano?.diaVenc || 10), ultimoDia(+comp.slice(0, 4), +comp.slice(5, 7))))}`,
+      itens: [{ desc: 'Honorários · ' + (e.plano?.nome || 'plano contábil'), valor: r2(e.plano?.valor || 0), tipo: 'base' }], valor: r2(e.plano?.valor || 0), lembretes: [], cobrancas: [], criadaEm: new Date().toISOString() };
+    const novo = { ...base, status: 'dispensada', dispensadaEm: new Date().toISOString(), dispensadaPor: u.nome, motivoDispensa: motivo };
+    await A.gravar(esc, 'faturas', novo.id, e.id, novo);
+    await log('fatura_dispensada', { usuarioId: u.id, ip: ctx.ip, detalhe: `${e.razao} · ${comp} · ${motivo}` });
+    return { ok: true, fatura: novo };
   });
   r.post('/api/financeiro/cancelar', async ctx => {
     const u = await exigir(ctx, { site: 'painel' }); exigirHon(u, 'excluir');
@@ -352,7 +371,7 @@ export function registrarFinanceiro(r, { db, exigir, log, pode, wa, ganchos = {}
     let f = await A.registro(esc, 'faturas', String(ctx.params.id || '')); if (!f) throw new ErroHttp(404, 'Fatura não encontrada.');
     if (u.ambiente === 'cliente' && !(u.empresas || []).some(x => String(x.id) === String(f.empresaId))) throw new ErroHttp(403, 'Sem acesso a esta empresa.');
     if (f.status === 'paga') return { ok: true, pago: true };
-    if (f.status === 'cancelada') throw new ErroHttp(409, 'Esta fatura foi cancelada.');
+    if (f.status === 'cancelada' || f.status === 'dispensada') throw new ErroHttp(409, 'Esta fatura foi ' + (f.status === 'dispensada' ? 'dispensada' : 'cancelada') + '.');
     const cb = await cfgBanco(esc); const banco = temBanco(cb) && B.provedor(cb) !== 'manual';
     if (!f.boleto?.id) {
       if (!banco) return { ok: true, banco: false };

@@ -40,7 +40,7 @@ const CLIENTE = {
   certificados:   { criar: true },
   // registros do escritório em que o cliente só informa algo
   guias:          { editar: true, campos: ['status', 'comprovante', 'pagaEm', 'informadaEm', 'recusaMotivo'], status: ['informada'], travadoEm: ['paga', 'rascunho'] },
-  faturas:        { editar: true, campos: ['status', 'comprovante', 'informadaEm'], status: ['informada'], travadoEm: ['paga', 'cancelada'] },
+  faturas:        { editar: true, campos: ['status', 'comprovante', 'informadaEm'], status: ['informada'], travadoEm: ['paga', 'cancelada', 'dispensada'] },
   empresas:       { editar: true, campos: ['plano.metodo'] },
 };
 

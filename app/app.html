@@ -656,7 +656,7 @@ function statusGuia(g){
   if(diasAte(g.venc)<0)return{k:'atraso',t:'Em atraso',c:'crit'};
   return{k:'avencer',t:'A vencer',c:'warn'};
 }
-function diasAtrasoFatura(f){return f.status==='paga'?0:Math.max(0,-diasAte(f.venc))}
+function diasAtrasoFatura(f){return ['paga','cancelada','dispensada'].includes(f.status)?0:Math.max(0,-diasAte(f.venc))}
 function empresaBloqueada(e){
   if(!e)return false;
   if(e.desbloqueioAte&&e.desbloqueioAte>=hoje())return false;
@@ -1475,7 +1475,7 @@ function finPlano(e){
    </div></div></div>`;
 }
 function finFaturas(e){
-  const fs=S.faturas.filter(f=>f.empresaId===e.id).sort((a,b)=>b.comp.localeCompare(a.comp));
+  const fs=S.faturas.filter(f=>f.empresaId===e.id&&!['cancelada','dispensada'].includes(f.status)).sort((a,b)=>b.comp.localeCompare(a.comp));
   if(!fs.length) return vazio('Nenhuma fatura emitida ainda.');
   return `<div style="display:flex;flex-direction:column;gap:14px">${fs.map(f=>{
     const at=diasAtrasoFatura(f), aberta=f.status!=='paga'&&f.status!=='informada';
@@ -4970,7 +4970,7 @@ const MSGS_FIN={envio:'Olá, {nome}! A mensalidade de {competencia} da {empresa}
   atraso:'Olá, {nome}! Não identificamos o pagamento da mensalidade de {competencia} da {empresa} ({valor}), vencida em {vencimento} ({dias} dia(s) de atraso). {pagamento} Se já pagou, por favor desconsidere ou informe no Portal em Plano e faturas.',
   atraso30:'Olá, {nome}! A mensalidade de {competencia} da {empresa} ({valor}) está em atraso há {dias} dias. Para evitar a restrição de acesso ao Portal, regularize pelo link: {pagamento} Se precisar negociar, é só responder esta mensagem.'};
 const finApi=()=>MODO==='api'?apiDado('financeiro','/api/financeiro'):{};
-const fatAtiva=f=>!['paga','cancelada'].includes(f.status);
+const fatAtiva=f=>!['paga','cancelada','dispensada'].includes(f.status);
 const atrasoDe=f=>fatAtiva(f)&&f.status!=='informada'?Math.max(0,-diasAte(f.venc)):0;
 
 /* ---------- bloqueio por inadimplência (portal e painel usam a mesma regra) ---------- */
@@ -4995,7 +4995,7 @@ aHon=function(){
   return cab+abas+(t==='cobrancas'?finCobrancas():t==='inad'?finInad():t==='auto'?finAuto():finVisao());
 };
 function finVisao(){
-  const ca=compAtual();const F=S.faturas.filter(f=>f.status!=='cancelada');
+  const ca=compAtual();const F=S.faturas.filter(f=>f.status!=='cancelada'&&f.status!=='dispensada');
   const doMes=F.filter(f=>f.comp===ca);const fat=doMes.reduce((a,f)=>a+Number(f.valor||0),0);
   const recMes=F.filter(f=>f.status==='paga'&&String(f.pagaEm||'').startsWith(ca)).reduce((a,f)=>a+Number(f.valorPago||f.valor||0),0);
   const abertas=F.filter(f=>fatAtiva(f));const aVencer=abertas.filter(f=>atrasoDe(f)===0).reduce((a,f)=>a+Number(f.valor),0);
@@ -5016,7 +5016,7 @@ function finVisao(){
    <div class="panel"><h2>Atraso por faixa</h2><div class="aging">${fx.map(x=>`<div><small>${x.r}</small><b style="color:${x.v?'var(--crit)':'inherit'}">${brl(x.v)}</b><small>${x.n} fatura(s)</small></div>`).join('')}</div>
     <h3 style="margin:16px 0 8px">Maiores devedores</h3>${top.length?`<div class="list">${top.map(([id,v])=>`<div class="row"><div class="grow"><b>${esc(emp(id)?.fantasia||emp(id)?.razao||'')}</b><div class="sub">${pill(...situacaoBloqueio(emp(id)||{}))}</div></div><b class="num" style="color:var(--crit)">${brl(v)}</b><button class="btn sm" data-act="fin-cobrar-emp" data-id="${id}">Cobrar</button></div>`).join('')}</div>`:'<p class="small muted">Ninguém em atraso. 🎉</p>'}</div></div>`;
 }
-function linhaSit(f){const d=atrasoDe(f);return f.status==='paga'?pill('Paga'+(f.pagaEm?' '+fmtData(f.pagaEm).slice(0,5):''),'ok')+(f.baixaAutomatica?' <span class="tag">banco</span>':''):f.status==='cancelada'?pill('Cancelada',''):f.status==='informada'?pill('Pagamento informado','info'):d>0?pill(d+' dia(s) em atraso','crit'):pill('Em aberto','warn')}
+function linhaSit(f){const d=atrasoDe(f);return f.status==='paga'?pill('Paga'+(f.pagaEm?' '+fmtData(f.pagaEm).slice(0,5):''),'ok')+(f.baixaAutomatica?' <span class="tag">banco</span>':''):f.status==='cancelada'?pill('Cancelada',''):f.status==='dispensada'?pill('Dispensada','')+(f.motivoDispensa?`<div class="sub">${esc(f.motivoDispensa)}</div>`:''):f.status==='informada'?pill('Pagamento informado','info'):d>0?pill(d+' dia(s) em atraso','crit'):pill('Em aberto','warn')}
 function finCobrancas(){
   const f=UI.ffin;const comps=[...new Set(S.faturas.map(x=>x.comp).concat([compAtual()]))].sort().reverse();if(!f.comp)f.comp=compAtual();
   const q=(f.q||'').toLowerCase();const ed=podeMod('hon','editar');const banco=finApi().dados?.conectado;
@@ -5026,7 +5026,7 @@ function finCobrancas(){
   const semBol=L.filter(x=>fatAtiva(x)&&!x.boleto).length;
   return `<div class="panel"><div class="barra-filtros">
     <label class="f"><span>Competência</span><select data-ffin="comp"><option value="todas" ${f.comp==='todas'?'selected':''}>Todas</option>${comps.map(c=>`<option value="${c}" ${f.comp===c?'selected':''}>${fmtComp(c)}</option>`).join('')}</select></label>
-    <label class="f"><span>Situação</span><select data-ffin="sit"><option value="">Todas</option>${[['abertas','Em aberto no prazo'],['vencidas','Em atraso'],['informada','Pagamento informado'],['paga','Pagas'],['semboleto','Sem boleto'],['cancelada','Canceladas']].map(([k,r])=>`<option value="${k}" ${f.sit===k?'selected':''}>${r}</option>`).join('')}</select></label>
+    <label class="f"><span>Situação</span><select data-ffin="sit"><option value="">Todas</option>${[['abertas','Em aberto no prazo'],['vencidas','Em atraso'],['informada','Pagamento informado'],['paga','Pagas'],['semboleto','Sem boleto'],['dispensada','Dispensadas'],['cancelada','Canceladas']].map(([k,r])=>`<option value="${k}" ${f.sit===k?'selected':''}>${r}</option>`).join('')}</select></label>
     <label class="f busca"><span>Cliente</span><input type="search" id="busca-fin" data-live="1" value="${esc(f.q)}" placeholder="Nome da empresa"></label></div>
    <div class="filtro-resumo"><span class="small muted">${L.length} fatura(s) · ${brl(tot)}${sel.length?` · <b>${sel.length} selecionada(s)</b>`:''}</span>${ed?`<div class="actions">${banco&&semBol?`<button class="btn sm" data-act="fin-boleto-lote">Emitir ${sel.length?'boletos das selecionadas':semBol+' boleto(s) que faltam'}</button>`:''}<button class="btn sm" data-act="fin-enviar-lote">${svg('upload')}Enviar ${sel.length?'selecionadas':'todas em aberto'}</button><button class="btn sm" data-act="fin-csv">${svg('download')}Exportar</button></div>`:''}</div></div>
   <div class="panel">${L.length?`<div class="table-wrap"><table><thead><tr>${ed?`<th><input type="checkbox" class="fin-sel" data-act="fin-sel-todas" ${sel.length&&sel.length===L.filter(fatAtiva).length?'checked':''}></th>`:''}<th>Cliente</th><th>Comp.</th><th>Vencimento</th><th class="r">Valor</th><th>Boleto</th><th>Situação</th><th>Última cobrança</th><th></th></tr></thead><tbody>${L.map(x=>{const e=emp(x.empresaId);const u=(x.cobrancas||[]).at(-1);return `<tr>
@@ -10212,6 +10212,62 @@ ACT['soc-cofre-ver']=async el=>{try{const r=await MF.api('POST',`/api/cofre/${en
 .et-corpo{padding:0 10px 10px 40px;display:flex;flex-direction:column;gap:8px}.et-notas,.et-pend{display:flex;flex-direction:column;gap:4px;border-left:2px solid var(--line,#e2e8f0);padding-left:8px}
 .et-form textarea{width:100%}.et-botoes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}.et-botoes .grow{flex:1}.et-pendbox{display:inline-flex;gap:4px;flex-wrap:nowrap;align-items:center}.et-pendbox select{width:125px!important;flex:0 0 auto}.et-pendbox input{width:145px!important;flex:0 0 auto}`;document.head.appendChild(st)})();
 /* ==== v50 (fim) ==== */
+/* ==== v51: Cobranças por cliente (gerar individual, boleto avulso, dispensar com justificativa, recebimento manual com origem) ==== */
+UI.finCli=UI.finCli||new Set();
+const cliCobraveis=()=>S.empresas.filter(e=>!['inativo','aguardando_pagamento','em_abertura'].includes(e.status)&&Number(e.plano?.valor||0)>0);
+const fatDoMes=(eid,comp)=>S.faturas.find(f=>f.empresaId===eid&&f.comp===comp&&f.status!=='cancelada');
+const finCobrancasV51=finCobrancas;
+finCobrancas=function(){let h=finCobrancasV51();const ed=podeMod('hon','editar');const banco=finApi().dados?.conectado;
+  // ações extras em cada fatura: boleto individual e dispensar
+  if(ed)h=h.replace(/<button class="btn sm ghost" data-act="fin-ver" data-id="([^"]+)">/g,(m,id)=>{const f=S.faturas.find(x=>x.id===id);if(!f||!fatAtiva(f))return m;
+    return (banco&&!f.boleto?`<button class="btn sm" data-act="fin-boleto-um" data-id="${id}" title="Emitir o boleto/PIX só desta fatura">Gerar boleto</button>`:'')+`<button class="btn sm ghost" data-act="fin-dispensar" data-id="${id}" title="Dispensar a cobrança deste mês, com justificativa">Dispensar</button>`+m});
+  const comp=UI.ffin.comp;if(!comp||comp==='todas')return h;
+  const q=(UI.ffin.q||'').toLowerCase();
+  const L=cliCobraveis().filter(e=>!fatDoMes(e.id,comp)&&(!q||((e.razao||'')+' '+(e.fantasia||'')).toLowerCase().includes(q))).sort((a,b)=>String(a.fantasia||a.razao).localeCompare(String(b.fantasia||b.razao),'pt-BR'));
+  const sel=[...UI.finCli].filter(id=>L.some(e=>e.id===id));
+  const painel=`<div class="panel"><div class="panel-head" style="flex-wrap:wrap;gap:8px"><div><h2>Clientes sem cobrança em ${fmtComp(comp)} (${L.length})</h2><p class="sub">Gere a cobrança só de quem precisa, dispense o mês com justificativa ou registre um recebimento feito por fora.</p></div>
+    ${ed&&L.length?`<div class="actions">${sel.length?`<button class="btn sm primary" data-act="fin-cli-gerar-sel">Gerar cobrança das ${sel.length} selecionada(s)</button>`:''}</div>`:''}</div>
+   ${L.length?`<div class="table-wrap"><table><thead><tr>${ed?`<th><input type="checkbox" data-act="fin-cli-todas" ${sel.length&&sel.length===L.length?'checked':''} aria-label="Marcar todos"></th>`:''}<th>Cliente</th><th>Plano</th><th class="r">Mensalidade</th><th>Vencimento</th><th></th></tr></thead><tbody>${L.map(e=>`<tr>
+     ${ed?`<td><input type="checkbox" data-act="fin-cli-sel" data-id="${e.id}" ${UI.finCli.has(e.id)?'checked':''}></td>`:''}
+     <td><b>${esc(e.fantasia||e.razao)}</b><div class="sub">${fmtCNPJ(e.cnpj||'')}</div></td><td class="small">${esc(e.plano?.nome||'—')}</td><td class="r num">${brl(e.plano.valor)}</td><td class="small">dia ${Number(e.plano?.diaVenc||finCfg().vencDia||10)}</td>
+     <td class="r">${ed?`<div class="actions" style="flex-wrap:nowrap;justify-content:flex-end"><button class="btn sm primary" data-act="fin-cli-gerar" data-id="${e.id}">${banco?'Gerar boleto':'Gerar cobrança'}</button><button class="btn sm" data-act="fin-baixa" data-emp="${e.id}" data-comp="${comp}">Recebido manual</button><button class="btn sm ghost" data-act="fin-dispensar" data-emp="${e.id}" data-comp="${comp}">Dispensar</button></div>`:''}</td></tr>`).join('')}</tbody></table></div>`
+   :`<p class="small muted" style="margin:0">Todos os clientes ativos já têm cobrança, dispensa ou recebimento em ${fmtComp(comp)}.</p>`}</div>`;
+  const i=h.indexOf('<div class="panel">',h.indexOf('filtro-resumo'));return i>0?h.slice(0,i)+painel+h.slice(i):h+painel};
+ACT['fin-cli-sel']=el=>{el.checked?UI.finCli.add(el.dataset.id):UI.finCli.delete(el.dataset.id);render()};
+ACT['fin-cli-todas']=el=>{document.querySelectorAll('[data-act=fin-cli-sel]').forEach(c=>{el.checked?UI.finCli.add(c.dataset.id):UI.finCli.delete(c.dataset.id)});render()};
+async function finGerarPara(ids){if(MODO!=='api'){toast('Funciona na versão publicada.',true);return}const comp=UI.ffin.comp;const banco=!!finApi().dados?.conectado;
+  try{const r=await MF.api('POST','/api/financeiro/gerar',{comp,empresas:ids,boleto:banco});ids.forEach(id=>UI.finCli.delete(id));
+    toast(`${r.geradas} cobrança(s) gerada(s)${banco?` · ${r.boletos} boleto(s) emitido(s)`:''}${r.falhas?.length?' · '+r.falhas.join('; '):''}`,!!r.falhas?.length)}catch(er){toast(er.message,true)}}
+ACT['fin-cli-gerar']=el=>{const e=emp(el.dataset.id);if(!e)return;el.disabled=true;finGerarPara([e.id])};
+ACT['fin-cli-gerar-sel']=()=>{const ids=[...UI.finCli].filter(id=>cliCobraveis().some(e=>e.id===id)&&!fatDoMes(id,UI.ffin.comp));if(!ids.length)return;
+  confirmar('Gerar cobranças',`Gerar a cobrança de ${fmtComp(UI.ffin.comp)} para ${ids.length} cliente(s)?${finApi().dados?.conectado?' O boleto/PIX é emitido no banco para cada um.':''}`,'Gerar',()=>finGerarPara(ids))};
+ACT['fin-boleto-um']=async el=>{if(MODO!=='api'){toast('Funciona na versão publicada.',true);return}el.disabled=true;
+  try{await MF.api('POST','/api/financeiro/boleto',{faturaId:el.dataset.id});toast('Boleto emitido.')}catch(er){el.disabled=false;toast(er.message,true)}};
+ACT['fin-dispensar']=el=>{const f=el.dataset.id&&S.faturas.find(x=>x.id===el.dataset.id);const e=emp(f?f.empresaId:el.dataset.emp);if(!e)return;const comp=f?f.comp:el.dataset.comp;
+  openModal(`${mHead('Dispensar cobrança · '+(e.fantasia||e.razao)+' · '+fmtComp(comp))}<form data-form="fin-dispensar" data-id="${f?f.id:''}" data-emp="${e.id}" data-comp="${comp}"><div class="modal-body">
+   <p class="small muted" style="margin-top:0">O mês fica registrado como <b>dispensado</b>: não entra no faturado, não é cobrado pela régua, não bloqueia o portal e não é gerado de novo.${f?.boleto?.provedor?' O boleto também é cancelado no banco.':''}</p>
+   <label class="f full"><span>Justificativa *</span><textarea name="motivo" rows="3" maxlength="300" required placeholder="Ex.: cortesia no primeiro mês, empresa sem movimento combinado com o cliente, cobrado junto com outro serviço…"></textarea></label></div>
+   <div class="modal-foot"><button type="button" class="btn" data-act="close-modal">Cancelar</button><button class="btn primary">Dispensar o mês</button></div></form>`)};
+FORM['fin-dispensar']=async(fd,form)=>{const motivo=String(fd.get('motivo')||'').trim();if(motivo.length<3){toast('Escreva a justificativa.',true);return}
+  if(MODO!=='api'){toast('Funciona na versão publicada.',true);return}
+  try{await MF.api('POST','/api/financeiro/dispensar',form.dataset.id?{faturaId:form.dataset.id,motivo}:{empresaId:form.dataset.emp,comp:form.dataset.comp,motivo});UI.finCli.delete(form.dataset.emp);closeModal();toast('Cobrança do mês dispensada.')}catch(er){toast(er.message,true)}};
+/* baixa manual: agora pede de onde veio o dinheiro; serve também para cliente sem cobrança gerada no mês */
+ACT['fin-baixa']=el=>{const f=el.dataset.id&&S.faturas.find(x=>x.id===el.dataset.id);const e=emp(f?f.empresaId:el.dataset.emp);if(!e)return;const comp=f?f.comp:el.dataset.comp;
+  openModal(`${mHead((f?.status==='informada'?'Conferir e baixar':'Recebimento manual')+' · '+(e.fantasia||e.razao)+' · '+fmtComp(comp))}<form data-form="fin-baixa" data-id="${f?f.id:''}" data-emp="${e.id}" data-comp="${comp}"><div class="modal-body"><div class="grid-f">
+   <label class="f"><span>Data do recebimento</span><input type="date" name="data" value="${esc(f?.informadaEm?String(f.informadaEm).slice(0,10):hoje())}" max="${hoje()}" required></label>
+   <label class="f"><span>Valor recebido (R$)</span><input name="valor" inputmode="decimal" value="${fmtValIn(f?f.valor:e.plano?.valor||0)}" required></label>
+   <label class="f"><span>Forma</span><select name="forma">${['PIX','Transferência','Dinheiro','Boleto','Cartão','Compensação','Outra'].map(x=>`<option>${x}</option>`).join('')}</select></label>
+   <label class="f full"><span>Onde foi recebido / justificativa *</span><input name="obs" required maxlength="300" placeholder="Ex.: PIX na conta Inter do escritório em 02/12, pago em dinheiro no escritório, abatido no serviço de abertura…"></label></div>
+   ${f?.comprovante?`<p class="small">Comprovante enviado pelo cliente: ${linkArq(f.comprovante,'abrir')}</p>`:''}${!f?'<p class="small muted">Não há cobrança gerada neste mês: o sistema cria a mensalidade sem boleto e já registra como recebida.</p>':''}${f?.boleto?.provedor?'<p class="small muted">O boleto também é baixado no banco, para o cliente não pagar duas vezes.</p>':''}</div>
+   <div class="modal-foot"><button type="button" class="btn" data-act="close-modal">Cancelar</button><button class="btn primary">Confirmar recebimento</button></div></form>`)};
+FORM['fin-baixa']=async(fd,form)=>{const data=String(fd.get('data')),valor=valBR(fd.get('valor')),forma=String(fd.get('forma')),obs=String(fd.get('obs')||'').trim();
+  if(!(valor>0)){toast('Informe o valor recebido.',true);return}if(obs.length<3){toast('Informe onde foi recebido.',true);return}
+  let fid=form.dataset.id;const e=emp(form.dataset.emp);const comp=form.dataset.comp;
+  if(MODO!=='api'){const f=S.faturas.find(x=>x.id===fid);if(f)mut('faturas',()=>{Object.assign(f,{status:'paga',pagaEm:data,valorPago:valor,formaPagamento:forma,obsBaixa:obs})},['Honorários','Baixa '+fmtComp(f.comp)+' '+brl(valor),emp(f.empresaId)?.razao]);closeModal();return}
+  try{if(!fid){await MF.api('POST','/api/financeiro/gerar',{comp,empresas:[e.id],boleto:false});fid='fat-'+e.id+'-'+comp}
+    await MF.api('POST','/api/financeiro/baixa',{faturaId:fid,data,valor,forma,obs});UI.finCli.delete(e?.id);closeModal();toast('Recebimento registrado.')}catch(er){toast(er.message,true)}};
+/* ==== v51 (fim) ==== */
+const linhaSitV51=linhaSit;linhaSit=function(f){const h=linhaSitV51(f);return f.status==='paga'&&f.obsBaixa?h+`<div class="sub">${esc(f.formaPagamento||'')} · ${esc(f.obsBaixa)}</div>`:h};
 /* CRC nos arquivos SPED: campo de até 15 posições, só letras e números ("CRC/MS 016636/O-0" → "MS016636O0") */
 function crcSped(c){return String(c||'').toUpperCase().replace(/^\s*CRC/,'').replace(/[^A-Z0-9]/g,'').slice(0,15)}
 
