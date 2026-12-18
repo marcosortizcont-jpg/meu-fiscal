@@ -850,7 +850,7 @@ async function baixar(nome,conteudo,tipo){
 }
 async function copiar(t){try{await navigator.clipboard.writeText(t);toast('Copiado.')}catch(e){toast('Selecione o texto e copie manualmente.',true)}}
 const waLink=(fone,txt)=>`https://wa.me/55${soDig(fone)}?text=${encodeURIComponent(txt)}`;
-function compSelect(id,val,n){let o='';for(let i=0;i<(n||18);i++){const c=addMes(compAtual(),-i);o+=`<option value="${c}" ${c===val?'selected':''}>${fmtComp(c)}</option>`}return `<select id="${id}" data-change="${id}" style="width:auto">${o}</select>`}
+function compSelect(id,val,n){let o='';const fut=UI.modo==='cliente'?0:2;for(let i=-fut;i<(n||18);i++){const c=addMes(compAtual(),-i);o+=`<option value="${c}" ${c===val?'selected':''}>${fmtComp(c)}</option>`}return `<select id="${id}" data-change="${id}" style="width:auto">${o}</select>`}
 function nomeUid(id){if(!id||id==='local')return 'Você (modo local)';return UI.nomes[id]||'Usuário'}
 async function resolverNomes(ids){if(!CAP.user||!CAP.user.profiles)return;const falta=[...new Set(ids)].filter(i=>i&&i!=='local'&&!UI.nomes[i]);if(!falta.length)return;try{const ps=await CAP.user.profiles(falta);let mud=false;falta.forEach(i=>{if(ps[i]){UI.nomes[i]=ps[i].name||'Usuário';mud=true}});if(mud)render()}catch(e){}}
 
@@ -3486,7 +3486,7 @@ function listaLanc(e,tipo){
   const L=lancamentosDe(e.id).filter(l=>l.tipo===tipo&&(!f.mes||l.comp===f.mes)&&(!f.cat||l.categoria===f.cat)&&(!f.sit||(f.sit==='pendente'?l.situacao==='pendente':l.situacao!=='pendente'))&&(!q||[l.descricao,l.contraparte,l.obs].join(' ').toLowerCase().includes(q))).sort((a,b)=>String(b.data).localeCompare(String(a.data)));
   const tot=L.reduce((a,l)=>a+Number(l.valor),0),pend=L.filter(l=>l.situacao==='pendente').reduce((a,l)=>a+Number(l.valor),0);
   const nomes={receita:['Receitas','receita','Recebido','A receber','Cliente'],despesa:['Despesas','despesa','Pago','A pagar','Fornecedor']}[tipo];
-  const meses=[];for(let i=0;i<24;i++)meses.push(addMes(compAtual(),-i));
+  const meses=[];for(let i=-2;i<24;i++)meses.push(addMes(compAtual(),-i));
   const notasMes=tipo==='receita'?S.notas.filter(n=>n.empresaId===e.id&&n.status==='autorizada'&&n.comp===f.mes&&!S.lancamentos.some(l=>l.notaId===n.id)):[];
   return `<div class="panel"><div class="barra-filtros">
    <label class="f"><span>Mês</span><select data-flanc="${k}" data-c="mes"><option value="">Todos</option>${meses.map(c=>`<option value="${c}" ${f.mes===c?'selected':''}>${fmtComp(c)}</option>`).join('')}</select></label>
