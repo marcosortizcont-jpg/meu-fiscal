@@ -4995,24 +4995,32 @@ aHon=function(){
   return cab+abas+(t==='cobrancas'?finCobrancas():t==='inad'?finInad():t==='auto'?finAuto():finVisao());
 };
 function finVisao(){
-  const ca=compAtual();const F=S.faturas.filter(f=>f.status!=='cancelada'&&f.status!=='dispensada');
-  const doMes=F.filter(f=>f.comp===ca);const fat=doMes.reduce((a,f)=>a+Number(f.valor||0),0);
-  const recMes=F.filter(f=>f.status==='paga'&&String(f.pagaEm||'').startsWith(ca)).reduce((a,f)=>a+Number(f.valorPago||f.valor||0),0);
+  const P=UI.finPer||(UI.finPer={de:compAtual(),ate:compAtual()});if(P.de>P.ate)[P.de,P.ate]=[P.ate,P.de];const ca=P.ate;const umMes=P.de===P.ate;
+  const nomePer=umMes?fmtComp(P.de):fmtComp(P.de)+' a '+fmtComp(P.ate);const naFaixa=c=>c>=P.de&&c<=P.ate;
+  const F=S.faturas.filter(f=>f.status!=='cancelada'&&f.status!=='dispensada');
+  const doMes=F.filter(f=>naFaixa(f.comp));const fat=doMes.reduce((a,f)=>a+Number(f.valor||0),0);
+  const recMes=F.filter(f=>f.status==='paga'&&naFaixa(String(f.pagaEm||'').slice(0,7))).reduce((a,f)=>a+Number(f.valorPago||f.valor||0),0);
+  const dispMes=S.faturas.filter(f=>f.status==='dispensada'&&naFaixa(f.comp));
   const abertas=F.filter(f=>fatAtiva(f));const aVencer=abertas.filter(f=>atrasoDe(f)===0).reduce((a,f)=>a+Number(f.valor),0);
   const venc=abertas.filter(f=>atrasoDe(f)>0);const totAtr=venc.reduce((a,f)=>a+Number(f.valor),0);
   const ult3=F.filter(f=>f.comp>=addMes(ca,-3)&&f.comp<ca);const taxa=ult3.length?ult3.filter(f=>atrasoDe(f)>0).reduce((a,f)=>a+Number(f.valor),0)/ult3.reduce((a,f)=>a+Number(f.valor),0):null;
   const bloq=S.empresas.filter(e=>e.status!=='inativo'&&empresaBloqueada(e)).length;const info=F.filter(f=>f.status==='informada').length;
   const fx=[[1,15],[16,30],[31,60],[61,9999]].map(([a,b])=>{const l=venc.filter(f=>{const d=atrasoDe(f);return d>=a&&d<=b});return {r:b>9000?'Mais de 60 dias':`${a} a ${b} dias`,v:l.reduce((x,f)=>x+Number(f.valor),0),n:l.length}});
-  const serie=[];for(let i=11;i>=0;i--){const c=addMes(ca,-i);serie.push({c,f:F.filter(f=>f.comp===c).reduce((a,f)=>a+Number(f.valor),0),r:F.filter(f=>f.status==='paga'&&String(f.pagaEm||'').startsWith(c)).reduce((a,f)=>a+Number(f.valorPago||f.valor),0)})}
+  const nSer=Math.min(24,Math.max(12,((+P.ate.slice(0,4)-+P.de.slice(0,4))*12+(+P.ate.slice(5)-+P.de.slice(5))+1)));const serie=[];for(let i=nSer-1;i>=0;i--){const c=addMes(ca,-i);serie.push({c,f:F.filter(f=>f.comp===c).reduce((a,f)=>a+Number(f.valor),0),r:F.filter(f=>f.status==='paga'&&String(f.pagaEm||'').startsWith(c)).reduce((a,f)=>a+Number(f.valorPago||f.valor),0)})}
   const mx=Math.max(1,...serie.map(s=>Math.max(s.f,s.r)));
   const dev={};venc.forEach(f=>{dev[f.empresaId]=(dev[f.empresaId]||0)+Number(f.valor)});const top=Object.entries(dev).sort((a,b)=>b[1]-a[1]).slice(0,6);
-  return `<div class="kpis">
-   <div class="kpi"><span class="eyebrow">Faturado em ${fmtComp(ca)}</span><b>${brl(fat)}</b><small>${doMes.length} mensalidade(s)</small></div>
-   <div class="kpi"><span class="eyebrow">Recebido em ${fmtComp(ca)}</span><b style="color:var(--ok)">${brl(recMes)}</b><small>${info?info+' pagamento(s) informado(s) para conferir':'pela data do pagamento'}</small></div>
+  const atalho=(t,de,ate)=>`<button type="button" class="btn sm ${P.de===de&&P.ate===ate?'primary':'ghost'}" data-act="fin-per" data-de="${de}" data-ate="${ate}">${t}</button>`;const hj=compAtual(),ano=hj.slice(0,4);
+  return `<div class="panel" style="padding:12px 16px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
+   <label class="f" style="margin:0"><span>De</span><input type="month" data-finper="de" value="${P.de}" style="width:auto"></label><label class="f" style="margin:0"><span>Até</span><input type="month" data-finper="ate" value="${P.ate}" style="width:auto"></label>
+   <div style="display:flex;flex-wrap:wrap;gap:4px">${atalho('Este mês',hj,hj)}${atalho('Mês anterior',addMes(hj,-1),addMes(hj,-1))}${atalho('Próximo mês',addMes(hj,1),addMes(hj,1))}${atalho('Últimos 3 meses',addMes(hj,-2),hj)}${atalho('Este ano',ano+'-01',ano+'-12')}${atalho('Ano passado',(ano-1)+'-01',(ano-1)+'-12')}${atalho('Próximo ano',(+ano+1)+'-01',(+ano+1)+'-12')}</div></div>
+   <p class="small muted" style="margin:8px 0 0">O período vale para faturado, recebido e o gráfico. "A vencer", "Em atraso" e os devedores mostram a situação de hoje.${dispMes.length?` ${dispMes.length} mensalidade(s) dispensada(s) no período, fora do faturado.`:''}</p></div>
+  <div class="kpis">
+   <div class="kpi"><span class="eyebrow">Faturado em ${nomePer}</span><b>${brl(fat)}</b><small>${doMes.length} mensalidade(s)</small></div>
+   <div class="kpi"><span class="eyebrow">Recebido em ${nomePer}</span><b style="color:var(--ok)">${brl(recMes)}</b><small>${info?info+' pagamento(s) informado(s) para conferir':'pela data do pagamento'}</small></div>
    <div class="kpi"><span class="eyebrow">A vencer</span><b>${brl(aVencer)}</b><small>${abertas.length-venc.length} em aberto no prazo</small></div>
    <div class="kpi"><span class="eyebrow">Em atraso</span><b style="color:${totAtr?'var(--crit)':'inherit'}">${brl(totAtr)}</b><small>${venc.length} fatura(s) · ${Object.keys(dev).length} cliente(s)</small></div>
    <div class="kpi"><span class="eyebrow">Inadimplência (3 meses)</span><b>${taxa==null?'—':pct(taxa)}</b><small>${bloq} cliente(s) com portal bloqueado</small></div></div>
-  <div class="cols"><div class="panel"><h2>Faturado × recebido (12 meses)</h2><div class="serie">${serie.map(s=>`<div class="c" title="${fmtComp(s.c)}: faturado ${brl(s.f)}, recebido ${brl(s.r)}"><div class="b"><i style="height:${s.f/mx*100}%;background:var(--navy)"></i><i style="height:${s.r/mx*100}%;background:var(--ok)"></i></div><small>${fmtComp(s.c).slice(0,3)}</small></div>`).join('')}</div><p class="small muted"><span style="color:var(--navy)">■</span> faturado · <span style="color:var(--ok)">■</span> recebido</p></div>
+  <div class="cols"><div class="panel"><h2>Faturado × recebido (${nSer} meses até ${fmtComp(ca)})</h2><div class="serie">${serie.map(s=>`<div class="c" title="${fmtComp(s.c)}: faturado ${brl(s.f)}, recebido ${brl(s.r)}"><div class="b"><i style="height:${s.f/mx*100}%;background:var(--navy);opacity:${naFaixa(s.c)?1:.35}"></i><i style="height:${s.r/mx*100}%;background:var(--ok);opacity:${naFaixa(s.c)?1:.35}"></i></div><small>${fmtComp(s.c).slice(0,3)}</small></div>`).join('')}</div><p class="small muted"><span style="color:var(--navy)">■</span> faturado · <span style="color:var(--ok)">■</span> recebido</p></div>
    <div class="panel"><h2>Atraso por faixa</h2><div class="aging">${fx.map(x=>`<div><small>${x.r}</small><b style="color:${x.v?'var(--crit)':'inherit'}">${brl(x.v)}</b><small>${x.n} fatura(s)</small></div>`).join('')}</div>
     <h3 style="margin:16px 0 8px">Maiores devedores</h3>${top.length?`<div class="list">${top.map(([id,v])=>`<div class="row"><div class="grow"><b>${esc(emp(id)?.fantasia||emp(id)?.razao||'')}</b><div class="sub">${pill(...situacaoBloqueio(emp(id)||{}))}</div></div><b class="num" style="color:var(--crit)">${brl(v)}</b><button class="btn sm" data-act="fin-cobrar-emp" data-id="${id}">Cobrar</button></div>`).join('')}</div>`:'<p class="small muted">Ninguém em atraso. 🎉</p>'}</div></div>`;
 }
@@ -10268,6 +10276,9 @@ FORM['fin-baixa']=async(fd,form)=>{const data=String(fd.get('data')),valor=valBR
     await MF.api('POST','/api/financeiro/baixa',{faturaId:fid,data,valor,forma,obs});UI.finCli.delete(e?.id);closeModal();toast('Recebimento registrado.')}catch(er){toast(er.message,true)}};
 /* ==== v51 (fim) ==== */
 const linhaSitV51=linhaSit;linhaSit=function(f){const h=linhaSitV51(f);return f.status==='paga'&&f.obsBaixa?h+`<div class="sub">${esc(f.formaPagamento||'')} · ${esc(f.obsBaixa)}</div>`:h};
+/* v52: período da visão geral do Financeiro */
+ACT['fin-per']=el=>{UI.finPer={de:el.dataset.de,ate:el.dataset.ate};render()};
+document.addEventListener('change',ev=>{const s=ev.target;if(!s.matches||!s.matches('[data-finper]')||!/^\d{4}-\d{2}$/.test(s.value))return;const P=UI.finPer||(UI.finPer={de:compAtual(),ate:compAtual()});P[s.dataset.finper]=s.value;render()});
 /* CRC nos arquivos SPED: campo de até 15 posições, só letras e números ("CRC/MS 016636/O-0" → "MS016636O0") */
 function crcSped(c){return String(c||'').toUpperCase().replace(/^\s*CRC/,'').replace(/[^A-Z0-9]/g,'').slice(0,15)}
 
