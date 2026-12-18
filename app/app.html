@@ -5018,7 +5018,7 @@ function finVisao(){
 }
 function linhaSit(f){const d=atrasoDe(f);return f.status==='paga'?pill('Paga'+(f.pagaEm?' '+fmtData(f.pagaEm).slice(0,5):''),'ok')+(f.baixaAutomatica?' <span class="tag">banco</span>':''):f.status==='cancelada'?pill('Cancelada',''):f.status==='dispensada'?pill('Dispensada','')+(f.motivoDispensa?`<div class="sub">${esc(f.motivoDispensa)}</div>`:''):f.status==='informada'?pill('Pagamento informado','info'):d>0?pill(d+' dia(s) em atraso','crit'):pill('Em aberto','warn')}
 function finCobrancas(){
-  const f=UI.ffin;const comps=[...new Set(S.faturas.map(x=>x.comp).concat([compAtual()]))].sort().reverse();if(!f.comp)f.comp=compAtual();
+  const f=UI.ffin;const comps=[...new Set(S.faturas.map(x=>x.comp).concat([2,1,0,-1,-2,-3].map(n=>addMes(compAtual(),n))))].sort().reverse();if(!f.comp)f.comp=compAtual();
   const q=(f.q||'').toLowerCase();const ed=podeMod('hon','editar');const banco=finApi().dados?.conectado;
   const L=S.faturas.filter(x=>(f.comp==='todas'||x.comp===f.comp)&&(!f.sit||(f.sit==='abertas'?fatAtiva(x)&&atrasoDe(x)===0&&x.status!=='informada':f.sit==='vencidas'?atrasoDe(x)>0:f.sit==='semboleto'?fatAtiva(x)&&!x.boleto:x.status===f.sit))
     &&(!q||(emp(x.empresaId)?.razao+' '+(emp(x.empresaId)?.fantasia||'')).toLowerCase().includes(q))).sort((a,b)=>String(a.venc).localeCompare(String(b.venc)));
@@ -5109,7 +5109,7 @@ function finBancoPanel(b){
 }
 
 /* ---------- ações ---------- */
-ACT['fin-gerar']=()=>{const comps=[1,0,-1].map(n=>addMes(compAtual(),n));const banco=finApi().dados?.conectado;const c=finCfg();
+ACT['fin-gerar']=()=>{const comps=[2,1,0,-1,-2].map(n=>addMes(compAtual(),n));const banco=finApi().dados?.conectado;const c=finCfg();
   const sem=S.empresas.filter(e=>e.status!=='inativo'&&e.plano&&Number(e.plano.valor)>0);
   openModal(`${mHead('Gerar mensalidades')}<form data-form="fin-gerar"><div class="modal-body"><label class="f"><span>Competência</span><select name="comp">${comps.map(x=>`<option value="${x}" ${x===compAtual()?'selected':''}>${fmtComp(x)}</option>`).join('')}</select></label>
    <p class="small muted">${sem.length} cliente(s) com plano. Quem já tem a mensalidade da competência é pulado. Vencimento: dia ${c.vencDia} (ou o dia do plano de cada cliente).</p>
