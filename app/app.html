@@ -850,7 +850,14 @@ async function baixar(nome,conteudo,tipo){
 }
 async function copiar(t){try{await navigator.clipboard.writeText(t);toast('Copiado.')}catch(e){toast('Selecione o texto e copie manualmente.',true)}}
 const waLink=(fone,txt)=>`https://wa.me/55${soDig(fone)}?text=${encodeURIComponent(txt)}`;
-function compSelect(id,val,n){let o='';const fut=UI.modo==='cliente'?0:2;for(let i=-fut;i<(n||18);i++){const c=addMes(compAtual(),-i);o+=`<option value="${c}" ${c===val?'selected':''}>${fmtComp(c)}</option>`}return `<select id="${id}" data-change="${id}" style="width:auto">${o}</select>`}
+/* competência em dois campos (mês e ano). Anos a partir de 2026; a partir de novembro já entra o ano seguinte. */
+const MESES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+function anosComp(val){const h=compAtual();const y=+h.slice(0,4);const max=y+(+h.slice(5,7)>=11?1:0);const ys=new Set();for(let a=2026;a<=max;a++)ys.add(a);if(val&&/^\d{4}-\d{2}$/.test(val))ys.add(+val.slice(0,4));return [...ys].sort((a,b)=>a-b)}
+function compPicker(attrs,val,o){o=o||{};const todas=val==='todas';const v=todas||!/^\d{4}-\d{2}$/.test(String(val||''))?compAtual():val;const m=v.slice(5,7),y=v.slice(0,4);
+  return `<span class="cp" style="display:inline-flex;gap:6px;align-items:center"><select data-cp="m" aria-label="Mês" style="width:auto">${o.todas?`<option value="todas" ${todas?'selected':''}>Todos os meses</option>`:''}${MESES_NOME.map((n,i)=>{const mm=String(i+1).padStart(2,'0');return `<option value="${mm}" ${!todas&&mm===m?'selected':''}>${n}</option>`}).join('')}</select><select data-cp="y" aria-label="Ano" style="width:auto" ${todas?'disabled':''}>${anosComp(v).map(a=>`<option value="${a}" ${String(a)===y?'selected':''}>${a}</option>`).join('')}</select><input type="hidden" ${attrs} value="${esc(todas?'todas':v)}"></span>`}
+document.addEventListener('change',ev=>{const s=ev.target;if(!s.matches||!s.matches('.cp [data-cp]'))return;ev.stopImmediatePropagation();const w=s.closest('.cp');const m=w.querySelector('[data-cp=m]').value,y=w.querySelector('[data-cp=y]');const h=w.querySelector('input[type=hidden]');
+  y.disabled=m==='todas';h.value=m==='todas'?'todas':y.value+'-'+m;h.dispatchEvent(new Event('change',{bubbles:true}))},true);
+function compSelect(id,val,n){if(UI.modo!=='cliente')return compPicker(`id="${id}" data-change="${id}"`,val||compAtual());let o='';const fut=0;for(let i=-fut;i<(n||18);i++){const c=addMes(compAtual(),-i);o+=`<option value="${c}" ${c===val?'selected':''}>${fmtComp(c)}</option>`}return `<select id="${id}" data-change="${id}" style="width:auto">${o}</select>`}
 function nomeUid(id){if(!id||id==='local')return 'Você (modo local)';return UI.nomes[id]||'Usuário'}
 async function resolverNomes(ids){if(!CAP.user||!CAP.user.profiles)return;const falta=[...new Set(ids)].filter(i=>i&&i!=='local'&&!UI.nomes[i]);if(!falta.length)return;try{const ps=await CAP.user.profiles(falta);let mud=false;falta.forEach(i=>{if(ps[i]){UI.nomes[i]=ps[i].name||'Usuário';mud=true}});if(mud)render()}catch(e){}}
 
@@ -3486,7 +3493,7 @@ function listaLanc(e,tipo){
   const L=lancamentosDe(e.id).filter(l=>l.tipo===tipo&&(!f.mes||l.comp===f.mes)&&(!f.cat||l.categoria===f.cat)&&(!f.sit||(f.sit==='pendente'?l.situacao==='pendente':l.situacao!=='pendente'))&&(!q||[l.descricao,l.contraparte,l.obs].join(' ').toLowerCase().includes(q))).sort((a,b)=>String(b.data).localeCompare(String(a.data)));
   const tot=L.reduce((a,l)=>a+Number(l.valor),0),pend=L.filter(l=>l.situacao==='pendente').reduce((a,l)=>a+Number(l.valor),0);
   const nomes={receita:['Receitas','receita','Recebido','A receber','Cliente'],despesa:['Despesas','despesa','Pago','A pagar','Fornecedor']}[tipo];
-  const meses=[];for(let i=-2;i<24;i++)meses.push(addMes(compAtual(),-i));
+  const meses=[];for(let i=0;i<24;i++)meses.push(addMes(compAtual(),-i));
   const notasMes=tipo==='receita'?S.notas.filter(n=>n.empresaId===e.id&&n.status==='autorizada'&&n.comp===f.mes&&!S.lancamentos.some(l=>l.notaId===n.id)):[];
   return `<div class="panel"><div class="barra-filtros">
    <label class="f"><span>Mês</span><select data-flanc="${k}" data-c="mes"><option value="">Todos</option>${meses.map(c=>`<option value="${c}" ${f.mes===c?'selected':''}>${fmtComp(c)}</option>`).join('')}</select></label>
@@ -5011,8 +5018,8 @@ function finVisao(){
   const dev={};venc.forEach(f=>{dev[f.empresaId]=(dev[f.empresaId]||0)+Number(f.valor)});const top=Object.entries(dev).sort((a,b)=>b[1]-a[1]).slice(0,6);
   const atalho=(t,de,ate)=>`<button type="button" class="btn sm ${P.de===de&&P.ate===ate?'primary':'ghost'}" data-act="fin-per" data-de="${de}" data-ate="${ate}">${t}</button>`;const hj=compAtual(),ano=hj.slice(0,4);
   return `<div class="panel" style="padding:12px 16px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
-   <label class="f" style="margin:0"><span>De</span><input type="month" data-finper="de" value="${P.de}" style="width:auto"></label><label class="f" style="margin:0"><span>Até</span><input type="month" data-finper="ate" value="${P.ate}" style="width:auto"></label>
-   <div style="display:flex;flex-wrap:wrap;gap:4px">${atalho('Este mês',hj,hj)}${atalho('Mês anterior',addMes(hj,-1),addMes(hj,-1))}${atalho('Próximo mês',addMes(hj,1),addMes(hj,1))}${atalho('Últimos 3 meses',addMes(hj,-2),hj)}${atalho('Este ano',ano+'-01',ano+'-12')}${atalho('Ano passado',(ano-1)+'-01',(ano-1)+'-12')}${atalho('Próximo ano',(+ano+1)+'-01',(+ano+1)+'-12')}</div></div>
+   <label class="f" style="margin:0"><span>De</span>${compPicker('data-finper="de"',P.de)}</label><label class="f" style="margin:0"><span>Até</span>${compPicker('data-finper="ate"',P.ate)}</label>
+   <div style="display:flex;flex-wrap:wrap;gap:4px">${atalho('Este mês',hj,hj)}${atalho('Mês anterior',addMes(hj,-1),addMes(hj,-1))}${atalho('Próximo mês',addMes(hj,1),addMes(hj,1))}${atalho('Últimos 3 meses',addMes(hj,-2),hj)}${atalho('Este ano',ano+'-01',ano+'-12')}${atalho('Ano passado',(ano-1)+'-01',(ano-1)+'-12')}${anosComp().includes(+ano+1)?atalho('Próximo ano',(+ano+1)+'-01',(+ano+1)+'-12'):''}</div></div>
    <p class="small muted" style="margin:8px 0 0">O período vale para faturado, recebido e o gráfico. "A vencer", "Em atraso" e os devedores mostram a situação de hoje.${dispMes.length?` ${dispMes.length} mensalidade(s) dispensada(s) no período, fora do faturado.`:''}</p></div>
   <div class="kpis">
    <div class="kpi"><span class="eyebrow">Faturado em ${nomePer}</span><b>${brl(fat)}</b><small>${doMes.length} mensalidade(s)</small></div>
@@ -5026,14 +5033,14 @@ function finVisao(){
 }
 function linhaSit(f){const d=atrasoDe(f);return f.status==='paga'?pill('Paga'+(f.pagaEm?' '+fmtData(f.pagaEm).slice(0,5):''),'ok')+(f.baixaAutomatica?' <span class="tag">banco</span>':''):f.status==='cancelada'?pill('Cancelada',''):f.status==='dispensada'?pill('Dispensada','')+(f.motivoDispensa?`<div class="sub">${esc(f.motivoDispensa)}</div>`:''):f.status==='informada'?pill('Pagamento informado','info'):d>0?pill(d+' dia(s) em atraso','crit'):pill('Em aberto','warn')}
 function finCobrancas(){
-  const f=UI.ffin;const comps=[...new Set(S.faturas.map(x=>x.comp).concat([2,1,0,-1,-2,-3].map(n=>addMes(compAtual(),n))))].sort().reverse();if(!f.comp)f.comp=compAtual();
+  const f=UI.ffin;if(!f.comp)f.comp=compAtual();
   const q=(f.q||'').toLowerCase();const ed=podeMod('hon','editar');const banco=finApi().dados?.conectado;
   const L=S.faturas.filter(x=>(f.comp==='todas'||x.comp===f.comp)&&(!f.sit||(f.sit==='abertas'?fatAtiva(x)&&atrasoDe(x)===0&&x.status!=='informada':f.sit==='vencidas'?atrasoDe(x)>0:f.sit==='semboleto'?fatAtiva(x)&&!x.boleto:x.status===f.sit))
     &&(!q||(emp(x.empresaId)?.razao+' '+(emp(x.empresaId)?.fantasia||'')).toLowerCase().includes(q))).sort((a,b)=>String(a.venc).localeCompare(String(b.venc)));
   const sel=[...UI.finSel].filter(id=>L.some(x=>x.id===id));const tot=L.reduce((a,x)=>a+Number(x.valor||0),0);
   const semBol=L.filter(x=>fatAtiva(x)&&!x.boleto).length;
   return `<div class="panel"><div class="barra-filtros">
-    <label class="f"><span>Competência</span><select data-ffin="comp"><option value="todas" ${f.comp==='todas'?'selected':''}>Todas</option>${comps.map(c=>`<option value="${c}" ${f.comp===c?'selected':''}>${fmtComp(c)}</option>`).join('')}</select></label>
+    <label class="f"><span>Competência</span>${compPicker('data-ffin="comp"',f.comp,{todas:true})}</label>
     <label class="f"><span>Situação</span><select data-ffin="sit"><option value="">Todas</option>${[['abertas','Em aberto no prazo'],['vencidas','Em atraso'],['informada','Pagamento informado'],['paga','Pagas'],['semboleto','Sem boleto'],['dispensada','Dispensadas'],['cancelada','Canceladas']].map(([k,r])=>`<option value="${k}" ${f.sit===k?'selected':''}>${r}</option>`).join('')}</select></label>
     <label class="f busca"><span>Cliente</span><input type="search" id="busca-fin" data-live="1" value="${esc(f.q)}" placeholder="Nome da empresa"></label></div>
    <div class="filtro-resumo"><span class="small muted">${L.length} fatura(s) · ${brl(tot)}${sel.length?` · <b>${sel.length} selecionada(s)</b>`:''}</span>${ed?`<div class="actions">${banco&&semBol?`<button class="btn sm" data-act="fin-boleto-lote">Emitir ${sel.length?'boletos das selecionadas':semBol+' boleto(s) que faltam'}</button>`:''}<button class="btn sm" data-act="fin-enviar-lote">${svg('upload')}Enviar ${sel.length?'selecionadas':'todas em aberto'}</button><button class="btn sm" data-act="fin-csv">${svg('download')}Exportar</button></div>`:''}</div></div>
@@ -5117,9 +5124,9 @@ function finBancoPanel(b){
 }
 
 /* ---------- ações ---------- */
-ACT['fin-gerar']=()=>{const comps=[2,1,0,-1,-2].map(n=>addMes(compAtual(),n));const banco=finApi().dados?.conectado;const c=finCfg();
+ACT['fin-gerar']=()=>{const banco=finApi().dados?.conectado;const c=finCfg();
   const sem=S.empresas.filter(e=>e.status!=='inativo'&&e.plano&&Number(e.plano.valor)>0);
-  openModal(`${mHead('Gerar mensalidades')}<form data-form="fin-gerar"><div class="modal-body"><label class="f"><span>Competência</span><select name="comp">${comps.map(x=>`<option value="${x}" ${x===compAtual()?'selected':''}>${fmtComp(x)}</option>`).join('')}</select></label>
+  openModal(`${mHead('Gerar mensalidades')}<form data-form="fin-gerar"><div class="modal-body"><label class="f"><span>Competência</span>${compPicker('name="comp"',compAtual())}</label>
    <p class="small muted">${sem.length} cliente(s) com plano. Quem já tem a mensalidade da competência é pulado. Vencimento: dia ${c.vencDia} (ou o dia do plano de cada cliente).</p>
    ${banco?`<label class="chk"><input type="checkbox" name="boleto" ${c.boletoAuto?'checked':''}> Emitir boleto/PIX no banco</label>`:''}<label class="chk"><input type="checkbox" name="enviar"> Enviar já para os clientes (${c.envioAoGerar.canais.join(', ')})</label></div>
    <div class="modal-foot"><button type="button" class="btn" data-act="close-modal">Cancelar</button><button class="btn primary">Gerar</button></div></form>`)};
@@ -10279,6 +10286,40 @@ const linhaSitV51=linhaSit;linhaSit=function(f){const h=linhaSitV51(f);return f.
 /* v52: período da visão geral do Financeiro */
 ACT['fin-per']=el=>{UI.finPer={de:el.dataset.de,ate:el.dataset.ate};render()};
 document.addEventListener('change',ev=>{const s=ev.target;if(!s.matches||!s.matches('[data-finper]')||!/^\d{4}-\d{2}$/.test(s.value))return;const P=UI.finPer||(UI.finPer={de:compAtual(),ate:compAtual()});P[s.dataset.finper]=s.value;render()});
+/* ==== v54: previsão de recebimento do mês (provisionamento) na visão geral do Financeiro ==== */
+function estimativaMensal(e){const p=e.plano||{};const nf=(S.funcionarios||[]).filter(f=>f.empresaId===e.id&&!f.desligado&&f.status!=='desligado').length;const exc=Math.max(0,nf-Number(p.funcInclusos||0));
+  return r2(Number(p.valor||0)+exc*Number(p.adicionalFunc||0)+(p.extras||[]).reduce((a,x)=>a+Number(x.valor||0),0))}
+function previsaoMes(comp){const fs=S.faturas.filter(f=>f.comp===comp&&f.status!=='cancelada');const disp=fs.filter(f=>f.status==='dispensada');const val=fs.filter(f=>f.status!=='dispensada');
+  const soma=L=>L.reduce((a,f)=>a+Number(f.valor||0),0);
+  const pagas=val.filter(f=>f.status==='paga'),comBol=val.filter(f=>fatAtiva(f)&&f.boleto),semBol=val.filter(f=>fatAtiva(f)&&!f.boleto);
+  const faltam=cliCobraveis().filter(e=>!fs.some(f=>f.empresaId===e.id)).map(e=>({e,v:estimativaMensal(e)}));
+  const outras=S.faturas.filter(f=>fatAtiva(f)&&f.comp<comp&&String(f.venc||'').slice(0,7)>=comp.slice(0,7)&&String(f.venc||'').slice(0,7)===comp);
+  return {comp,pagas,comBol,semBol,faltam,disp,outras,
+    vPagas:soma(pagas),vComBol:soma(comBol),vSemBol:soma(semBol),vFaltam:r2(faltam.reduce((a,x)=>a+x.v,0)),vOutras:soma(outras),
+    total:r2(soma(val)+faltam.reduce((a,x)=>a+x.v,0)),aReceber:r2(soma(comBol)+soma(semBol)+faltam.reduce((a,x)=>a+x.v,0)+soma(outras))}}
+const finVisaoV54=finVisao;
+finVisao=function(){const h=finVisaoV54();const comp=UI.finPrev||(UI.finPrev=addMes(compAtual(),1));const P=previsaoMes(comp);
+  const atr=S.faturas.filter(f=>fatAtiva(f)&&atrasoDe(f)>0).reduce((a,f)=>a+Number(f.valor||0),0);const ed=podeMod('hon','editar');
+  const linha=(t,n,v,sub,cor)=>`<div class="row"><div class="grow"><b>${t}</b>${sub?`<div class="sub">${sub}</div>`:''}</div><span class="small muted" style="min-width:90px;text-align:right">${n}</span><b class="num" style="min-width:120px;text-align:right${cor?';color:'+cor:''}">${brl(v)}</b></div>`;
+  const panel=`<div class="panel"><div class="panel-head" style="flex-wrap:wrap;gap:8px"><div><h2>Previsão de recebimento · ${fmtComp(comp)}</h2><p class="sub">Para o provisionamento do mês: o que já tem boleto, o que falta emitir e a estimativa de quem ainda não tem cobrança gerada.</p></div>
+    <label class="f" style="margin:0"><span>Mês da previsão</span>${compPicker('data-finprev="1"',comp)}</label></div>
+   <div class="kpis" style="margin-bottom:12px"><div class="kpi"><span class="eyebrow">Total previsto do mês</span><b>${brl(P.total)}</b><small>${P.pagas.length+P.comBol.length+P.semBol.length+P.faltam.length} cliente(s)</small></div>
+    <div class="kpi"><span class="eyebrow">Boletos gerados</span><b style="color:var(--navy)">${brl(P.vComBol)}</b><small>${P.comBol.length} boleto(s) em aberto</small></div>
+    <div class="kpi"><span class="eyebrow">A receber no mês</span><b style="color:var(--ok)">${brl(P.aReceber)}</b><small>tudo que ainda não foi pago</small></div>
+    <div class="kpi"><span class="eyebrow">Já recebido</span><b>${brl(P.vPagas)}</b><small>${P.pagas.length} mensalidade(s) do mês</small></div></div>
+   <div class="list">
+    ${linha('Boletos gerados, em aberto',P.comBol.length+' boleto(s)',P.vComBol,'cobrança emitida no banco')}
+    ${linha('Mensalidades geradas sem boleto',P.semBol.length+' fatura(s)',P.vSemBol,P.semBol.length&&ed?'<button type="button" class="btn sm ghost" style="padding:0 4px" data-act="fin-ir-cob" data-comp="'+comp+'">emitir os boletos em Cobranças</button>':'')}
+    ${linha('Ainda não geradas (estimativa)',P.faltam.length+' cliente(s)',P.vFaltam,P.faltam.length?'pelo plano de cada cliente, com funcionários excedentes e adicionais'+(ed?' · <button type="button" class="btn sm ghost" style="padding:0 4px" data-act="fin-ir-cob" data-comp="'+comp+'">gerar em Cobranças</button>':''):'')}
+    ${P.outras.length?linha('Meses anteriores que vencem neste mês',P.outras.length+' fatura(s)',P.vOutras,''):''}
+    ${linha('Já recebido',P.pagas.length+' mensalidade(s)',P.vPagas,'',  'var(--ok)')}
+    ${P.disp.length?linha('Dispensadas (fora da previsão)',P.disp.length+' cliente(s)',P.disp.reduce((a,f)=>a+Number(f.valor||0),0),'','var(--muted)'):''}
+   </div>
+   ${atr?`<p class="small muted" style="margin:10px 0 0">Fora da previsão: ${brl(atr)} em atraso hoje, que pode entrar no mês se for cobrado.</p>`:''}</div>`;
+  const i=h.indexOf('<div class="cols">');return i>0?h.slice(0,i)+panel+h.slice(i):h+panel};
+document.addEventListener('change',ev=>{const s=ev.target;if(s.matches&&s.matches('[data-finprev]')&&/^\d{4}-\d{2}$/.test(s.value)){UI.finPrev=s.value;render()}});
+ACT['fin-ir-cob']=el=>{UI.ffin.comp=el.dataset.comp;UI.tab.fin2='cobrancas';render()};
+/* ==== v54 (fim) ==== */
 /* CRC nos arquivos SPED: campo de até 15 posições, só letras e números ("CRC/MS 016636/O-0" → "MS016636O0") */
 function crcSped(c){return String(c||'').toUpperCase().replace(/^\s*CRC/,'').replace(/[^A-Z0-9]/g,'').slice(0,15)}
 
